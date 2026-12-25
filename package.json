@@ -1,0 +1,12 @@
+{
+  "name": "slipstitch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx http-server -c-1 .",
+    "test": "node test/mouse.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

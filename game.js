@@ -68,7 +68,7 @@ const ui = createUI(document.getElementById('ui'), {
 });
 
 /* ---------- input ---------- */
-const keys = {}, mouse = { x: 0, y: 0, down: false, seen: false };
+const keys = {}, mouse = { px: 0, py: 0, down: false, seen: false };
 const typing = e => e.target.closest && e.target.closest('button,a,input');
 addEventListener('keydown', e => {
   audio.unlock();
@@ -83,8 +83,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return;
-  mouse.seen = true; mouse.px = e.clientX; mouse.py = e.clientY; const s = Math.min(innerWidth, innerHeight) * .42;
-  mouse.x = (e.clientX - innerWidth / 2) / s; mouse.y = -(e.clientY - innerHeight / 2) / s;
+  mouse.seen = true; mouse.px = e.clientX; mouse.py = e.clientY;
 });
 addEventListener('pointerdown', e => {
   audio.unlock(); if (typing(e)) return;
@@ -97,25 +96,54 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; if (state === 'fly') pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly') pause(); });
 function act() { if (state === 'ready') { if (performance.now() - readyAt > 350) launch(); } else if (state === 'cinch' && show.age > .6) show.skip = true; }
-const curve = v => { const a = Math.abs(v); return a < .07 ? 0 : Math.sign(v) * Math.min(1, ((a - .07) / .93) ** 1.35); };
 const steers = () => { if (S.from && Math.hypot(mouse.px - S.from[0], mouse.py - S.from[1]) > 25) { S.from = null; S.since = S.time; } return !S.from; };
-const inp = { x: 0, y: 0, boost: false, brake: false };
+const inp = { x: 0, y: 0, boost: false, brake: false, aim: null };
 function readInput() {
   if (S.pilot) return S.pilot(pilotState());
   const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
   const ky = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
   if (kx || ky) { S.keyboard = true; mouse.moved = false; } else if (mouse.moved) S.keyboard = false;
-  let x = kx, y = ky;
+  let x = kx, y = ky, byMouse = false;
   const t = ui.touchInput;
   if (t && t.active) { x = t.x; y = t.y; }
-  else if (!kx && !ky && !S.keyboard && mouse.seen && steers()) { x = curve(clamp(mouse.x, -1, 1)); y = curve(clamp(mouse.y, -1, 1)); }
-  const ease = kx || ky ? 1 : Math.min(1, (S.time - (S.since || 0)) / .8);
-  inp.x = x * ease; inp.y = y * ease;
+  else if (!kx && !ky && !S.keyboard && mouse.seen && steers()) byMouse = true;
+  if (byMouse && !S.mouse) { S.since = S.time; view.yaw = S.flight.yaw; view.pitch = S.flight.pitch; }
+  S.mouse = byMouse;
+  inp.x = x; inp.y = y; inp.aim = byMouse && over < .3 ? mouseAim(Math.min(1, (S.time - S.since) / .35)) : null;
   inp.boost = !!(keys.Space || mouse.down || (t && t.boost));
   inp.brake = !!(keys.ShiftLeft || keys.ShiftRight || keys.slow2 || (t && t.brake));
   return inp;
 }
 addEventListener('pointermove', e => { mouse.moved = Math.abs(e.movementX) + Math.abs(e.movementY) > 2; });
+
+/* ---------- mouse steering ----------
+   The needle points at whatever is under the pointer. `view` is where the camera faces: it swings after the
+   needle, so holding the pointer off centre keeps turning, and the middle of the screen means straight on. */
+const view = { yaw: 0, pitch: 0, grip: 0 }, BACK = 10, UP = 4.6, AHEAD = 15, SWING = 2, REACH = 1.1;
+const heading = (yaw, pitch, out) => out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+const roomy = () => Math.sqrt(Math.max(1, 1.15 / camera.aspect)); // stand further back on tall screens
+const ray = new THREE.Vector3(), ahead = new THREE.Vector3(), side = new THREE.Vector3(), above = new THREE.Vector3(), face = new THREE.Vector3();
+/** The pointer as slopes from the middle of the picture. */
+function pointer(ease, out) {
+  const h = Math.tan(camera.fov * Math.PI / 360);
+  out[0] = clamp((mouse.px / innerWidth * 2 - 1) * h * camera.aspect, -REACH, REACH) * ease; out[1] = -(mouse.py / innerHeight * 2 - 1) * h * ease; return out;
+}
+const slope = [0, 0], aimAt = [0, 0];
+function mouseAim(ease) {
+  pointer(ease, slope); heading(view.yaw, view.pitch, face);
+  // from the camera, through the pointer, to a point level with the spot the camera looks at; then from the needle to there
+  ahead.copy(face).multiplyScalar(AHEAD + BACK * roomy()); ahead.y -= UP; const far = ahead.length(); ahead.divideScalar(far);
+  side.crossVectors(ahead, camera.up).normalize(); above.crossVectors(side, ahead);
+  ray.copy(ahead).addScaledVector(side, slope[0]).addScaledVector(above, slope[1]).normalize().multiplyScalar(far).addScaledVector(face, -BACK * roomy()); ray.y += UP;
+  const sx = Math.sin(view.yaw), cz = Math.cos(view.yaw), on = ray.x * sx + ray.z * cz, least = Math.abs(ray.y) * .15 + .01;
+  if (on < least) { ray.x += sx * (least - on); ray.z += cz * (least - on); } // never tip over backwards
+  aimAt[0] = Math.atan2(ray.x, ray.z); aimAt[1] = Math.atan2(ray.y, Math.hypot(ray.x, ray.z)); return aimAt;
+}
+function swingView(dt) {
+  const f = S.flight, on = state === 'fly' && S.mouse && !show; view.grip = lerp(view.grip, on ? 1 : 0, 1 - Math.exp(-5 * dt));
+  const s = 1 - Math.exp(-(on ? SWING : 7) * dt), d = f.yaw - view.yaw;
+  view.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * s; view.pitch = clamp(view.pitch + (f.pitch - view.pitch) * s, -1, 1);
+}
 
 /* ---------- a stitch in progress ---------- */
 let state = 'menu', before = 'fly', S = null, show = null;
@@ -147,7 +175,7 @@ function setup(level, extra = {}) {
 }
 function begin() {
   const { home: hm } = S.level;
-  Object.assign(S, { from: null, since: 0, flight: createFlight(hm.p, hm.dir), pts: [[...hm.p]], word: [], shown: [], used: 0, time: 0, armed: false, bumpT: 0, danger: 0, keyboard: false, accum: 0 });
+  Object.assign(S, { from: null, since: 0, mouse: false, flight: createFlight(hm.p, hm.dir), pts: [[...hm.p]], word: [], shown: [], used: 0, time: 0, armed: false, bumpT: 0, danger: 0, keyboard: false, accum: 0 });
   S.prev = [...hm.p]; S.last = [...hm.p]; S.drawn = [...hm.p];
   thread.reset(); thread.push(V(hm.p)); thread.object.visible = true;
   home.object.position.set(...hm.p); home.object.visible = true; home.setReady(false);
@@ -155,6 +183,7 @@ function begin() {
   for (const h of S.hoops) { h.actor.setState('idle'); h.still = false; placeHoop(h); }
   show = null; sound.chew(false);
   for (const m of S.moths) resetMoth(m);
+  view.yaw = S.flight.yaw; view.pitch = S.flight.pitch; view.grip = 0; S.turned = forward(S.flight);
   camInit = true;
 }
 let readyAt = 0;
@@ -226,7 +255,7 @@ function flee(m) {
 
 /* ---------- flying ---------- */
 function tick() {
-  S.time += DT; S.danger = 0;
+  S.time += DT; S.danger = 0; S.turned = forward(S.flight);
   const f = S.flight; S.prev[0] = f.p[0]; S.prev[1] = f.p[1]; S.prev[2] = f.p[2];
   for (const h of S.hoops) if (h.def.motion) {
     if (!h.still) { const lim = h.R + 1.5; h.still = S.pts.some(p => dist(p, h.p) < lim) || dist(f.p, h.p) < lim; }
@@ -389,7 +418,6 @@ function endEndless() {
 let camInit = true, shake = 0, over = 0, fov = 62;
 const camP = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3(), wantP = new THREE.Vector3(), wantL = new THREE.Vector3(), pos = new THREE.Vector3();
 function moveCamera(dt, t) {
-  const f = forward(S.flight); fwd.set(f[0], f[1], f[2]);
   let k = 7, wantFov = 62 + (S.flight.speed - FLIGHT.cruise) * .8;
   const tall = Math.max(1, 1.15 / camera.aspect);
   if (show) {
@@ -399,14 +427,25 @@ function moveCamera(dt, t) {
     const h = S.level.home; pos.set(...h.p); fwd.set(...h.dir).normalize();
     wantP.copy(pos).addScaledVector(fwd, -17 * tall).add(tmp.set(fwd.z, 0, -fwd.x).multiplyScalar(7 + Math.sin(t * .5) * 1.5)); wantP.y += 9; wantL.copy(pos).addScaledVector(fwd, 13); wantL.y += 3.5; k = 3;
   } else {
-    wantP.copy(pos).addScaledVector(fwd, -10 * Math.sqrt(tall)).add(tmp.set(0, 4.6, 0)); wantL.copy(pos).addScaledVector(fwd, 15); wantL.y += 1.2;
+    const g = view.grip; face.copy(fwd).lerp(heading(view.yaw, view.pitch, tmp), g).normalize(); k = 7 + 60 * g ** 3;
+    wantP.copy(pos).addScaledVector(face, -BACK * roomy()).add(tmp.set(0, UP, 0)); wantL.copy(pos).addScaledVector(face, AHEAD); wantL.y += 1.2 * (1 - g);
     if (state === 'menu') { wantP.addScaledVector(fwd, -8).y += 3; k = 2; }
-    if (over > .01) { tmp2.set(Math.cos(t * .15) * 95 * tall, 62, Math.sin(t * .15) * 95 * tall); wantP.lerp(tmp2, over); wantL.lerp(tmp2.set(0, 0, 0), over); k = lerp(7, 5, over); }
+    if (over > .01) { tmp2.set(Math.cos(t * .15) * 95 * tall, 62, Math.sin(t * .15) * 95 * tall); wantP.lerp(tmp2, over); wantL.lerp(tmp2.set(0, 0, 0), over); k = lerp(k, 5, Math.min(1, over * 3)); }
   }
   const s = camInit ? 1 : 1 - Math.exp(-k * dt); camInit = false;
   camP.lerp(wantP, s); look.lerp(wantL, camInit ? 1 : 1 - Math.exp(-(k + 3) * dt)); camera.position.copy(camP);
   shake = Math.max(0, shake - dt * 1.6); if (!calm && shake) camera.position.add(tmp.set(Math.sin(t * 71), Math.sin(t * 83 + 1), 0).multiplyScalar(shake * .35));
   camera.lookAt(look); fov = lerp(fov, wantFov, 1 - Math.exp(-4 * dt)); if (Math.abs(camera.fov - fov) > .02) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+
+/** The stitched ring: under the pointer when the mouse steers, else straight ahead of the needle. */
+function placeAim() {
+  if (aim.visible) {
+    aim.quaternion.copy(camera.quaternion);
+    if (S.mouse && over < .05) { pointer(1, slope); aim.position.set(slope[0], slope[1], -1).multiplyScalar(22).applyQuaternion(camera.quaternion).add(camera.position); }
+    else aim.position.copy(pos).addScaledVector(fwd, 20);
+  }
+  const c = aim.visible && S.mouse && over < .05 ? 'none' : ''; if (canvas.style.cursor !== c) canvas.style.cursor = c;
 }
 
 /* ---------- arrows ---------- */
@@ -441,17 +480,17 @@ function frame(dt, t, draw = true) {
   if (!S) return;
   const a = state === 'fly' || state === 'menu' ? clamp(S.accum / DT, 0, 1) : 1, p = S.flight.p;
   pos.set(lerp(S.prev[0], p[0], a), lerp(S.prev[1], p[1], a), lerp(S.prev[2], p[2], a));
-  const f = forward(S.flight); fwd.set(f[0], f[1], f[2]);
+  const f = forward(S.flight), g = S.turned; fwd.set(lerp(g[0], f[0], a), lerp(g[1], f[1], a), lerp(g[2], f[2], a)).normalize();
   home.object.visible = !show && state !== 'result' && (state !== 'fly' || S.time > 1.1); // out of the way at launch
   needle.object.position.copy(pos); needle.object.quaternion.setFromUnitVectors(Z, fwd);
   if (!show && state !== 'result' && state !== 'ready') thread.setHead(tmp.copy(pos).addScaledVector(fwd, -1.12));
   needle.update(dt, t, { speed: S.flight.speed, bank: -S.flight.ry / FLIGHT.yawRate, boost: S.flight.speed > 18 });
-  aim.visible = state === 'fly' && !show && over < .3; if (aim.visible) { aim.position.copy(pos).addScaledVector(fwd, 20); aim.quaternion.copy(camera.quaternion); }
+  aim.visible = state === 'fly' && !show && over < .3;
   const n = net(S.word);
   for (const h of S.hoops) h.actor.update(dt, t, { net: n[h.id] || 0 });
   for (const m of S.moths) if (m.actor.object.visible) { m.actor.object.position.set(m.p[0], m.p[1], m.p[2]); if (m.mode !== 'chew') m.actor.object.lookAt(tmp.set(m.p[0] + m.v[0], m.p[1] + m.v[1] * .3, m.p[2] + m.v[2])); m.actor.update(dt, t, { mode: m.mode === 'wait' ? 'fly' : m.mode, chew: m.chew }); }
   home.update(dt, t); scissors.update(dt, t); charm.update(dt, t); thread.update(dt, t); burst.update(dt);
-  moveCamera(dt, t); world.update(dt, t, camera);
+  if (state !== 'pause') swingView(dt * lerp(1, .12, over)); moveCamera(dt, t); placeAim(); world.update(dt, t, camera);
   const left = 1 - S.used / S.level.spool;
   audio.update(dt, { speed: state === 'fly' ? S.flight.speed : 0, boost: S.flight.speed > 18, tension: state === 'fly' ? clamp(1 - left / .2, 0, 1) : 0 });
   if (state === 'fly' || state === 'ready' || state === 'cinch') {
