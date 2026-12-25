@@ -102,31 +102,36 @@ function readInput() {
   if (S.pilot) return S.pilot(pilotState());
   const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
   const ky = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
-  if (kx || ky) { S.keyboard = true; mouse.moved = false; } else if (mouse.moved) S.keyboard = false;
+  if (kx || ky) { S.keyboard = true; mouse.moved = false; mouse.travel = 0; } else if (mouse.moved) S.keyboard = false;
   let x = kx, y = ky, byMouse = false;
   const t = ui.touchInput;
-  if (t && t.active) { x = t.x; y = t.y; }
+  if (t && t.active) { x = t.x; y = t.y; S.from = [mouse.px, mouse.py]; }
   else if (!kx && !ky && !S.keyboard && mouse.seen && steers()) byMouse = true;
-  if (byMouse && !S.mouse) { S.since = S.time; view.yaw = S.flight.yaw; view.pitch = S.flight.pitch; }
+  if (byMouse && (!S.mouse || over >= .05)) S.since = S.time; // ease in, also after looking from above
+  if (byMouse && !S.mouse && view.grip < .5) { view.yaw = S.flight.yaw; view.pitch = S.flight.pitch; }
   S.mouse = byMouse;
-  inp.x = x; inp.y = y; inp.aim = byMouse && over < .3 ? mouseAim(Math.min(1, (S.time - S.since) / .35)) : null;
+  inp.x = x; inp.y = y; inp.aim = byMouse && over < .05 ? mouseAim(Math.min(1, (S.time - S.since) / .35)) : null;
   inp.boost = !!(keys.Space || mouse.down || (t && t.boost));
   inp.brake = !!(keys.ShiftLeft || keys.ShiftRight || keys.slow2 || (t && t.brake));
   return inp;
 }
-addEventListener('pointermove', e => { mouse.moved = Math.abs(e.movementX) + Math.abs(e.movementY) > 2; });
+addEventListener('pointermove', e => { // a nudged desk doesn't take over from the keys, a slow deliberate move does
+  if (e.pointerType === 'touch') return;
+  if (e.timeStamp - (mouse.when || 0) > 250) mouse.travel = 0;
+  mouse.when = e.timeStamp; mouse.travel += Math.abs(e.movementX) + Math.abs(e.movementY); mouse.moved = mouse.travel > 6;
+});
 
 /* ---------- mouse steering ----------
    The needle points at whatever is under the pointer. `view` is where the camera faces: it swings after the
    needle, so holding the pointer off centre keeps turning, and the middle of the screen means straight on. */
-const view = { yaw: 0, pitch: 0, grip: 0 }, BACK = 10, UP = 4.6, AHEAD = 15, SWING = 2, REACH = 1.1;
+const view = { yaw: 0, pitch: 0, grip: 0 }, BACK = 10, UP = 4.6, AHEAD = 15, SWING = 2, REACH = 1.7;
 const heading = (yaw, pitch, out) => out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 const roomy = () => Math.sqrt(Math.max(1, 1.15 / camera.aspect)); // stand further back on tall screens
 const ray = new THREE.Vector3(), ahead = new THREE.Vector3(), side = new THREE.Vector3(), above = new THREE.Vector3(), face = new THREE.Vector3();
 /** The pointer as slopes from the middle of the picture. */
 function pointer(ease, out) {
   const h = Math.tan(camera.fov * Math.PI / 360);
-  out[0] = clamp((mouse.px / innerWidth * 2 - 1) * h * camera.aspect, -REACH, REACH) * ease; out[1] = -(mouse.py / innerHeight * 2 - 1) * h * ease; return out;
+  out[0] = clamp((mouse.px / (innerWidth || 1) * 2 - 1) * h * camera.aspect, -REACH, REACH) * ease; out[1] = -(mouse.py / (innerHeight || 1) * 2 - 1) * h * ease; return out;
 }
 const slope = [0, 0], aimAt = [0, 0];
 function mouseAim(ease) {
@@ -142,7 +147,7 @@ function mouseAim(ease) {
 function swingView(dt) {
   const f = S.flight, on = state === 'fly' && S.mouse && !show; view.grip = lerp(view.grip, on ? 1 : 0, 1 - Math.exp(-5 * dt));
   const s = 1 - Math.exp(-(on ? SWING : 7) * dt), d = f.yaw - view.yaw;
-  view.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * s; view.pitch = clamp(view.pitch + (f.pitch - view.pitch) * s, -1, 1);
+  view.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * s; view.pitch = clamp(view.pitch + (f.pitch - view.pitch) * s, -.85, .85);
 }
 
 /* ---------- a stitch in progress ---------- */
@@ -209,7 +214,7 @@ function restart() {
   const bot = S.pilot; ui.showHud(S.level); begin(); if (bot) S.pilot = makePilot(S.level); ready();
 }
 function pause() { if (state !== 'fly' && state !== 'ready') return; before = state; state = 'pause'; ui.showPause(); }
-function resume() { if (state !== 'pause') return; state = before; ui.showHud(S.endless ? { endless: true, resume: true } : { ...S.level, resume: true }); }
+function resume() { if (state !== 'pause') return; state = before; if (state === 'fly') S.from = [mouse.px, mouse.py]; ui.showHud(S.endless ? { endless: true, resume: true } : { ...S.level, resume: true }); }
 function menu() {
   // behind the menu the needle sews a level by itself
   const pick = Math.min(LEVELS.length - 1, Math.max(2, unlocked()));
@@ -394,7 +399,7 @@ function lose(failReason, result = null) {
 }
 
 /* ---------- endless ---------- */
-function wipe(text) { ui.toast(text, 'bad'); S.endless.clock -= 8; S.endless.streak = 0; audio.lose(); if (S.endless.clock <= 0) return endEndless(); begin(); state = 'fly'; }
+function wipe(text) { ui.toast(text, 'bad'); S.endless.clock -= 8; S.endless.streak = 0; audio.lose(); if (S.endless.clock <= 0) return endEndless(); const k = S.keyboard; begin(); S.keyboard = k; state = 'fly'; }
 function scoreWave(r) {
   const e = S.endless, pins = r.checks.some(c => c.type === 'pin' && !c.ok);
   if (r.win) {
@@ -406,8 +411,8 @@ function scoreWave(r) {
     wipe(pins ? 'Caught on the pins!' : off ? `${IDS[off.id].name} wanted ${sg(off.want)} and got ${sg(off.got)}` : 'It slipped right off!'); }
 }
 function nextWave() {
-  const w = endlessWave(S.endless.wave, Math.random), e = S.endless, moods = ['dusk', 'day', 'night', 'snow'];
-  setup({ ...w, id: 'endless', name: 'Free stitch', goal: {}, par: 0, mood: moods[Math.floor((e.wave - 1) / 4) % 4] }, { endless: e }); state = 'fly';
+  const w = endlessWave(S.endless.wave, Math.random), e = S.endless, k = S.keyboard, moods = ['dusk', 'day', 'night', 'snow'];
+  setup({ ...w, id: 'endless', name: 'Free stitch', goal: {}, par: 0, mood: moods[Math.floor((e.wave - 1) / 4) % 4] }, { endless: e }); S.keyboard = k; state = 'fly';
 }
 function endEndless() {
   const score = S.endless.score; save.best = Math.max(save.best, score); store(); state = 'result'; audio.chew(false); audio.win(1);
@@ -427,13 +432,14 @@ function moveCamera(dt, t) {
     const h = S.level.home; pos.set(...h.p); fwd.set(...h.dir).normalize();
     wantP.copy(pos).addScaledVector(fwd, -17 * tall).add(tmp.set(fwd.z, 0, -fwd.x).multiplyScalar(7 + Math.sin(t * .5) * 1.5)); wantP.y += 9; wantL.copy(pos).addScaledVector(fwd, 13); wantL.y += 3.5; k = 3;
   } else {
-    const g = view.grip; face.copy(fwd).lerp(heading(view.yaw, view.pitch, tmp), g).normalize(); k = 7 + 60 * g ** 3;
+    const g = view.grip; face.copy(fwd).lerp(heading(view.yaw, view.pitch, tmp), g).normalize();
     wantP.copy(pos).addScaledVector(face, -BACK * roomy()).add(tmp.set(0, UP, 0)); wantL.copy(pos).addScaledVector(face, AHEAD); wantL.y += 1.2 * (1 - g);
     if (state === 'menu') { wantP.addScaledVector(fwd, -8).y += 3; k = 2; }
     if (over > .01) { tmp2.set(Math.cos(t * .15) * 95 * tall, 62, Math.sin(t * .15) * 95 * tall); wantP.lerp(tmp2, over); wantL.lerp(tmp2.set(0, 0, 0), over); k = lerp(k, 5, Math.min(1, over * 3)); }
   }
-  const s = camInit ? 1 : 1 - Math.exp(-k * dt); camInit = false;
-  camP.lerp(wantP, s); look.lerp(wantL, camInit ? 1 : 1 - Math.exp(-(k + 3) * dt)); camera.position.copy(camP);
+  // the mouse view already swings smoothly, so the camera locks to it: any lag here would jump when a frame is dropped
+  const lock = camInit ? 1 : !show && state === 'fly' ? view.grip ** 3 * Math.max(0, 1 - over / .05) ** 2 : 0; camInit = false;
+  camP.lerp(wantP, lerp(1 - Math.exp(-k * dt), 1, lock)); look.lerp(wantL, lerp(1 - Math.exp(-(k + 3) * dt), 1, lock)); camera.position.copy(camP);
   shake = Math.max(0, shake - dt * 1.6); if (!calm && shake) camera.position.add(tmp.set(Math.sin(t * 71), Math.sin(t * 83 + 1), 0).multiplyScalar(shake * .35));
   camera.lookAt(look); fov = lerp(fov, wantFov, 1 - Math.exp(-4 * dt)); if (Math.abs(camera.fov - fov) > .02) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }

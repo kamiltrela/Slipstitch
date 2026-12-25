@@ -69,6 +69,15 @@ const r = await page.evaluate(() => {
   G.pause(); const at = [...f().p]; G.step(30); o.paused = f().p.every((v, i) => v === at[i]);
   const touch = (type, x, y) => document.getElementById('view').dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerType: 'touch', pointerId: 7, bubbles: true, button: 0 }));
   G.play(0, { calm: true }); G.launch(); G.step(5); touch('pointerdown', 300, 400); touch('pointermove', 358, 400); a = f().yaw; G.step(30); o.touch = a - f().yaw; o.touchOnly = !G.S.mouse; touch('pointerup', 358, 400);
+  // resting pointer, far from the middle: nothing may steer until it really moves
+  const rest = (fn, n = 30) => { const b = f().yaw; fn?.(); G.step(n); return Math.abs(f().yaw - b); };
+  start(0); G.step(20); G.pause(); mv(1100, 500); document.querySelector('[data-act=resume]').click(); a = f().yaw; o.resumed = rest();
+  start(0); touch('pointerdown', 300, 400); G.step(5); mv(1150, 360); G.step(5); touch('pointerup', 300, 400); o.lifted = rest();
+  G.playEndless(); G.launch(); mv(1100, 150); key('keydown', 'ArrowRight'); G.step(5); key('keyup', 'ArrowRight'); G.S.used = 1e6; G.step(2); o.wiped = rest();
+  start(0); mv(900, 360); G.step(60); key('keydown', 'KeyD'); G.step(1); key('keyup', 'KeyD'); o.jump = 0; mv(903, 360); mv(909, 360);
+  const facing = () => G.camera.getWorldDirection(G.camera.position.clone()); for (let i = 0, d = facing(); i < 20; i++) { G.step(1); const e = facing(); o.jump = Math.max(o.jump, d.angleTo(e) * deg); d = e; }
+  start(0); mv(1100, 360); G.step(30); key('keydown', 'KeyC'); G.step(90); key('keyup', 'KeyC'); o.backJump = 0;
+  for (let i = 0, d = facing(), at = G.camera.position.clone(); i < 120; i++) { G.step(1); const e = facing(); if (i > 60) o.backJump = Math.max(o.backJump, d.angleTo(e) * deg); d = e; }
   o.bot = []; for (let i = 0; i < G.LEVELS.length; i++) { G.play(i, { bot: true, calm: true }); G.launch(); for (let n = 0; G.state !== 'cinch' && G.state !== 'result' && n < 9000; n++) G.step(1); if (!G.show?.result.win) o.bot.push(G.LEVELS[i].id); }
   G.playEndless(); G.launch(); for (let k = 0; k < 1200; k++) { mv(640 + 400 * Math.sin(k / 60), 360 + 200 * Math.cos(k / 45)); G.step(1); } o.endless = f().p.every(Number.isFinite);
   return o;
@@ -79,6 +88,11 @@ check('diving skims the quilt without sticking or shaking', r.low >= -41 && r.ji
 check('arrow keys steer, and the mouse takes over again when it moves', r.keys > .1 && r.keysKeep && r.mouseBack);
 check('dragging a finger steers', r.touch > .2 && r.touchOnly, r.touch);
 check('the pointer is ignored while looking from above', r.above < .01, r.above);
+check('resuming leaves the needle on course', r.resumed < .1, r.resumed);
+check('lifting a finger does not steer to the mouse', r.lifted < .3, r.lifted);
+check('losing a wave leaves keyboard players in charge', r.wiped < .15, r.wiped);
+check('the view never jumps after a key tap', r.jump < 4, r.jump);
+check('the view settles smoothly after looking from above', r.backJump < 6, r.backJump);
 check('pause freezes the needle', r.paused);
 check('the autopilot still wins every level', !r.bot.length, r.bot.join(' '));
 check('Free stitch runs under the mouse', r.endless);

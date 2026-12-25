@@ -222,7 +222,7 @@ export function createUI(root, on = {}) {
   const after = (ms, f) => { timers.push(setTimeout(f, ms)); };
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; cancelAnimationFrame(raf); };
   const anim = (node, frames, o) => { if (!reduced.matches && node.animate) node.animate(frames, o); };
-  const setTouch = v => { touch = v; ss.classList.toggle('touch', v); el.ready.textContent = v ? 'Tap to fly, drag to steer' : 'Click or press space to fly'; el.skip.textContent = v ? 'Tap to skip' : 'Click to skip'; };
+  const setTouch = v => { touch = v; ss.classList.toggle('touch', v); el.ready.textContent = v ? 'Tap to fly, drag to steer' : 'Click to fly, point to steer'; el.skip.textContent = v ? 'Tap to skip' : 'Click to skip'; };
   setTouch(matchMedia('(pointer:coarse)').matches);
 
   /* ---------- actions ---------- */
@@ -456,7 +456,7 @@ export function createUI(root, on = {}) {
   /* ---------- pause and results ---------- */
   const row = (...b) => `<div class="ss-row">${b.join('')}</div>`;
   function showPause() {
-    const g = touch ? [['Drag', 'steer'], ['Fast, Slow', 'hold with a thumb'], ['Eye', 'hold to look from above']] : [['Mouse or arrows', 'steer'], ['Space', 'faster'], ['Shift', 'slower'], ['Hold C', 'look from above'], ['R', 'restart']];
+    const g = touch ? [['Drag', 'steer'], ['Fast, Slow', 'hold with a thumb'], ['Eye', 'hold to look from above']] : [['Mouse', 'the needle follows it'], ['Arrows', 'steer too'], ['Space or hold click', 'faster'], ['Shift', 'slower, tighter turns'], ['Hold C', 'look from above'], ['R', 'restart']];
     $('.body', pause).innerHTML = `<h2>Tea break</h2><p class="lv"></p><dl class="ss-keys">${g.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
 <div class="ss-col">${plate('go', 'resume', 'Carry on', 'data-first')}<div class="two">${plate('alt small', 'restart', 'Restart')}${plate('plain small', 'mute', '')}</div>${plate('plain small', 'menu', 'Back to the quilt')}</div>`;
     $('.lv', pause).textContent = H.level?.brief || (H.level?.endless ? 'Free stitch' : H.level?.name) || ''; setMuted(muted); show(pause, true);
@@ -479,7 +479,7 @@ export function createUI(root, on = {}) {
     if (c.type === 'holdsWithout') return c.ok ? `Snip the ${who} and it stays up` : `Snip the ${who} and the picture falls. It should stay up.`;
     return '';
   }
-  const REASON = { moth: ['Chewed through', 'A moth bit through your thread. Next time, fly close to shoo it off.'], spool: ['Out of thread', 'The spool ran empty before you got home. Try a shorter way round.'] };
+  const REASON = { moth: ['Chewed through', 'A moth bit through your thread. Next time, fly close to shoo it off.'], spool: ['Out of thread', 'The spool ran empty before you got home. Slow down to turn tighter, and loop closer to the hoops.'] };
   function sewIn(host) {
     const rev = $('.rev', host), ndl = $('.ndl', host); if (reduced.matches || !rev) return; host.classList.add('sew');
     const len = rev.getTotalLength(), t0 = performance.now(), D = 1500, W = 420; rev.style.strokeDashoffset = 100;

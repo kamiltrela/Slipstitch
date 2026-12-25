@@ -2,21 +2,21 @@
 
 Things that would have made this game better or faster to build, in the order I'd unwrap them. Each one comes from a real gap during this build. Everything is optional: the game is complete without them.
 
-## The top three
+## Granted
 
-### 1. Sign in to Claude in the desktop app's built-in browser
-**Gap:** my workspace has no graphics card, so the game draws at only a few frames per second here. I judged motion from still frames and could not measure the real frame rate. Your built-in browser does have real graphics, and I tried it, but it stopped at the Claude sign-in page.
-**What I'd do with it:** play the live game on your machine, measure frame rate, and tune the camera, steering and effects in motion.
-**How to add it:** open the built-in browser in the Claude desktop app, go to claude.ai and sign in once. The sign-in is remembered. No purchase needed.
+- **A GitHub repository.** The code and its tests now live here.
+- **Someone to play it.** Ten minutes of play found the thing no bot did: the mouse was hard to control. It now points the needle directly.
+- **Signing in to the desktop app's built-in browser.** Done, but see the first wish below.
 
-### 2. Ten minutes of you playing it
-**Gap:** a bot and simulated players have flown it, but no person has. Nobody has heard the sound either; I only measured it.
-**What I'd do with it:** fix difficulty and hints around where you actually got stuck. The most useful notes are the level number, what you expected, and what happened. Levels 1 to 4 and 9 to 11 matter most.
+## Next up
 
-### 3. A place to keep the code: a GitHub repository
-**Gap:** the project's history lives in a temporary workspace that will eventually be cleared.
-**What I'd do with it:** keep versions, run the level and physics tests on every change, and pick the project up in a later chat.
-**How to add it:** create an empty repo and connect GitHub to Claude.
+### 1. The built-in browser, reachable from the project chat
+**Gap:** the computer is connected, but the built-in browser's controls didn't come with it. The real frame rate is still unmeasured, because my workspace has no graphics card.
+**What I'd do with it:** play the live game on real graphics and check that turning stays smooth.
+
+### 2. Another few minutes with the new steering
+**Gap:** only simulated hands have tried it.
+**What would help most:** is it too twitchy or too slow, does the view swing too fast, and was anything jerky?
 
 ## Would raise the quality
 
